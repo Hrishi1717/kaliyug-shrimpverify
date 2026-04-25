@@ -343,6 +343,29 @@ async def list_records(
         items.append(_record_to_out(r))
     return items
 
+@api.get("/records/export.csv")
+async def export_csv(_user: dict = Depends(require_manager)):
+    cursor = db.records.find({}, {"_id": 0, "photo_base64": 0}).sort("created_at", -1)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["id", "created_at", "agent_name", "agent_email", "pond_id", "species",
+                     "weight_kg", "latitude", "longitude", "accuracy", "raw_ocr_text", "notes"])
+    async for r in cursor:
+        gps = r.get("gps", {})
+        writer.writerow([
+            r.get("id", ""), r.get("created_at", ""), r.get("agent_name", ""), r.get("agent_email", ""),
+            r.get("pond_id", ""), r.get("species", ""), r.get("weight_kg", ""),
+            gps.get("latitude", ""), gps.get("longitude", ""), gps.get("accuracy", ""),
+            (r.get("raw_ocr_text", "") or "").replace("\n", " "),
+            (r.get("notes", "") or "").replace("\n", " "),
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=kaliyug_records.csv"},
+    )
+
 @api.get("/records/{rid}", response_model=RecordOut)
 async def get_record(rid: str, user: dict = Depends(get_current_user)):
     r = await db.records.find_one({"id": rid}, {"_id": 0})
@@ -370,29 +393,6 @@ async def delete_record(rid: str, _user: dict = Depends(require_manager)):
     if res.deleted_count == 0:
         raise HTTPException(404, "Record not found")
     return {"success": True}
-
-@api.get("/records/export.csv")
-async def export_csv(_user: dict = Depends(require_manager)):
-    cursor = db.records.find({}, {"_id": 0, "photo_base64": 0}).sort("created_at", -1)
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(["id", "created_at", "agent_name", "agent_email", "pond_id", "species",
-                     "weight_kg", "latitude", "longitude", "accuracy", "raw_ocr_text", "notes"])
-    async for r in cursor:
-        gps = r.get("gps", {})
-        writer.writerow([
-            r.get("id", ""), r.get("created_at", ""), r.get("agent_name", ""), r.get("agent_email", ""),
-            r.get("pond_id", ""), r.get("species", ""), r.get("weight_kg", ""),
-            gps.get("latitude", ""), gps.get("longitude", ""), gps.get("accuracy", ""),
-            (r.get("raw_ocr_text", "") or "").replace("\n", " "),
-            (r.get("notes", "") or "").replace("\n", " "),
-        ])
-    output.seek(0)
-    return StreamingResponse(
-        iter([output.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=kaliyug_records.csv"},
-    )
 
 # ---------------- Stats ----------------
 @api.get("/stats")
