@@ -1,0 +1,51 @@
+{
+  "summary": "Backend pytest: 19/21 passed. Frontend smoke: login (mgr+agent), dashboard, records, users, capture, logout, role-based redirect all working with proper data-testid coverage. ONE backend bug: GET /api/records/export.csv returns 404 because route is registered after /api/records/{rid} - FastAPI matches export.csv as the {rid} param. This breaks Manager 'Export CSV' button on the Records page.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/records/export.csv", "issue": "Returns 404 instead of CSV. Cause: route is registered AFTER GET /api/records/{rid} in server.py (line 374 vs 346), so FastAPI treats 'export.csv' as a {rid} path param and 404s on db lookup. Fix: move @api.get('/records/export.csv') definition ABOVE @api.get('/records/{rid}') OR change path to /api/records-export.csv. Also test_export_csv_forbidden_agent returns 404 instead of 403 for the same reason - agent never reaches the require_manager dep.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/auth/logout", "issue": "Requires valid access_token (Depends(get_current_user)). If token already expired client can't logout cleanly (gets 401). Consider making logout best-effort and always clear cookies."},
+      {"endpoint": "CORS", "issue": "backend/.env still has CORS_ORIGINS='*' but server.py only reads FRONTEND_URL - leftover/dead var. Not a bug, just cleanup."},
+      {"endpoint": "GET /api/auth/me", "issue": "UserOut requires created_at but get_current_user projection excludes _id and password_hash; works because admin/agent docs have created_at. Fine but field_agent doc seeded without explicit ordering - confirmed working."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Records page Export CSV button", "issue": "Will fail because backend /api/records/export.csv returns 404 (see backend critical). Fix backend route ordering and Export CSV will work.", "selector": "button:has-text('Export CSV')", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Capture page", "issues": ["GPS shows 'User denied Geolocation' in headless browser (expected in CI). Real device should be fine. Consider adding manual lat/lon entry fallback for environments where geolocation is blocked."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_kaliyug_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "FIX: Move @api.get('/records/export.csv') route definition ABOVE @api.get('/records/{rid}') in /app/backend/server.py so FastAPI matches the static path before the dynamic {rid} param. After fix re-run pytest: test_export_csv_manager + test_export_csv_forbidden_agent should pass.",
+    "Optional: clean up unused CORS_ORIGINS env var.",
+    "Optional: make /api/auth/logout idempotent (don't require valid token)."
+  ],
+  "critical_code_review_comments": [
+    "FastAPI route ordering: static paths must be declared before parameterized paths (/records/export.csv before /records/{rid}).",
+    "server.py is 511 lines - acceptable for now but auth/records/users/ocr could each be split into a router module if it grows.",
+    "All MongoDB queries already exclude _id via projection - good.",
+    "bcrypt used (hash starts $2b$), httpOnly+secure+samesite=none cookies set, CORS uses explicit FRONTEND_URL with allow_credentials=True - auth playbook compliant.",
+    "Seed admin is idempotent and updates password if env value changed - good.",
+    "No brute-force lockout / rate limiting on /auth/login - consider adding (playbook recommends 5-fail lockout). Not a blocker.",
+    "data-testid coverage on all interactive elements (login-email, login-password, login-submit, nav-*, logout-btn, photo-input, weight-input, pond-input, gps-refresh, capture-submit, export-csv) is excellent."
+  ],
+  "updated_files": [
+    "/app/backend/tests/__init__.py (new)",
+    "/app/backend/tests/test_kaliyug_api.py (new - 21 tests)"
+  ],
+  "success_rate": {"backend": "90% (19/21)", "frontend": "100% on smoke flows"},
+  "test_credentials": "Manager admin@kaliyug.com/admin123, Agent agent@kaliyug.com/agent123 - both verified working.",
+  "seed_data_creation": "Tests create+delete TEST_ prefixed records and users; cleanup is in-test. Admin & demo agent are seeded by backend startup hook.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "After main agent fixes the export.csv route ordering, re-run: pytest /app/backend/tests/test_kaliyug_api.py::TestRecords::test_export_csv_manager /app/backend/tests/test_kaliyug_api.py::TestRecords::test_export_csv_forbidden_agent -v. Frontend Records page Export CSV button should download a CSV file once backend is fixed. OCR endpoint test passes with 502 BILLING_DISABLED which is expected per user.",
+  "rca of the issue": "FastAPI registers routes in declaration order and matches them in that order. /records/{rid} (line 346) is declared before /records/export.csv (line 374). When a GET /api/records/export.csv request arrives, FastAPI matches the first pattern with {rid}='export.csv', then get_record() does db.records.find_one({'id':'export.csv'}) which returns None -> HTTPException(404). Mitigation: reorder so the static-path route is declared first, OR change export path to a non-collision URL like /records-export.csv or /export/records.csv."
+}
