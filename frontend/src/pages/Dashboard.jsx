@@ -44,7 +44,7 @@ export default function Dashboard() {
   }, []);
 
   return (
-    <div className="max-w-[1400px] mx-auto px-6 py-8">
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
       {/* Hero */}
       <div className="surface relative overflow-hidden mb-8" data-testid="dashboard-hero">
         <div className="grid md:grid-cols-[1.4fr_1fr]">
@@ -71,7 +71,7 @@ export default function Dashboard() {
       </div>
 
       <div className="overline mb-3">Today&apos;s Operations</div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="stats-grid">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" data-testid="stats-grid">
         <StatCard icon={Database} label="Total Records" value={stats?.total_records ?? "—"} testid="stat-total" />
         <StatCard icon={Activity} label="Records Today" value={stats?.records_today ?? "—"} testid="stat-today" />
         <StatCard icon={Scale} label="Weight Today" value={stats?.weight_today_kg?.toFixed?.(2) ?? "—"} unit="kg" testid="stat-weight-today" />
@@ -84,7 +84,8 @@ export default function Dashboard() {
           <Link to="/records" className="text-xs font-mono" style={{ color: "var(--primary)" }} data-testid="see-all-records">SEE ALL →</Link>
         </div>
         <div className="surface overflow-hidden">
-          <table className="w-full text-sm" data-testid="recent-table">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[600px]" data-testid="recent-table">
             <thead>
               <tr style={{ background: "var(--surface-2)", color: "var(--text-2)" }} className="text-left">
                 <th className="px-4 py-3 overline" style={{ fontSize: "0.6rem" }}>When</th>
@@ -115,6 +116,7 @@ export default function Dashboard() {
               ))}
             </tbody>
           </table>
+        </div>
         </div>
       </div>
     </div>

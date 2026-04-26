@@ -10,8 +10,8 @@ export default function Login() {
   const { login } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
-  const [email, setEmail] = useState("admin@kaliyug.com");
-  const [password, setPassword] = useState("admin123");
+  const [email, setEmail] = useState("superadmin@kaliyug.com");
+  const [password, setPassword] = useState("superadmin123");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -20,7 +20,12 @@ export default function Login() {
     setError(""); setLoading(true);
     try {
       const u = await login(email, password);
-      const dest = loc.state?.from?.pathname || (u.role === "manager" ? "/dashboard" : "/capture");
+      let dest = loc.state?.from?.pathname;
+      if (!dest) {
+        if (u.role === "field_agent") dest = "/tasks";
+        else if (u.role === "superadmin") dest = "/orgs";
+        else dest = "/dashboard";
+      }
       nav(dest, { replace: true });
     } catch (err) {
       setError(formatApiErrorDetail(err.response?.data?.detail) || err.message);
@@ -116,8 +121,10 @@ export default function Login() {
 
           <div className="mt-6 pt-6 border-t" style={{ borderColor: "var(--border)" }}>
             <div className="text-xs font-mono" style={{ color: "var(--text-mute)" }}>
-              <div>Demo manager · admin@kaliyug.com / admin123</div>
-              <div>Demo agent · agent@kaliyug.com / agent123</div>
+              <div>Superadmin · superadmin@kaliyug.com / superadmin123</div>
+              <div>Org Admin · admin@kaliyug.com / admin123</div>
+              <div>PM · pm@kaliyug.com / pm123</div>
+              <div>Grader · agent@kaliyug.com / agent123</div>
             </div>
           </div>
         </form>
