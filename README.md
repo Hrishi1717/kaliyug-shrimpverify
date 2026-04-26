@@ -1,48 +1,94 @@
 # Kaliyug — ShrimpVerify
 
-Multi-tenant shrimp-farm weight verification system. Field graders photograph weighing scales; OCR extracts the weight; GPS + photo are stored as audit-grade records, scoped per-organization.
+Multi-tenant shrimp-farm weight verification system. Field graders photograph weighing scales; OCR extracts the weight, GPS + photo are stored as audit-grade records, scoped per-organization.
 
-## Roles
-- **Superadmin** — manages organizations, assigns admins to orgs.
-- **Admin** — org-scoped; provisions PMs and graders.
-- **Manager (PM)** — creates allocations (lots) for graders, manages farms/ponds.
-- **Grader (Field Agent)** — sees assigned allocations; captures records; 24h record visibility.
+> Tamper-proof weight capture from pond to ledger.
 
-## Key Features
-- 4-tier RBAC with org-scoped data
-- Allocations workflow: Upcoming → Ongoing (auto on first capture) → Completed
-- 30-second polling on Tasks page
-- Lot captures: records stamped with `allocation_id`, `farm_id`, `pond_id`
-- Pond detail with lot gallery
-- Multi-filter records (farm/pond/agent/date-range)
-- Mobile-responsive (all tables scroll horizontally; burger nav)
-- Google Cloud Vision OCR
-- httpOnly JWT cookie auth, bcrypt
-- CSV export
+## What's inside
 
-## Deploy to GCP VM (any Debian/Ubuntu)
-
-```bash
-git clone <repo> kaliyug && cd kaliyug
-cp .env.example .env
-# edit .env: set JWT_SECRET, REACT_APP_BACKEND_URL (your VM public IP), FRONTEND_URL
-# (optional) place GCP service account JSON at backend/credentials/gcp-service-account.json
-chmod +x deploy.sh
-./deploy.sh
-```
-
-Open `http://<VM_IP>` — login with seeded credentials (printed at end of deploy).
-
-## Open firewall on GCP
-```bash
-gcloud compute firewall-rules create allow-http --allow tcp:80 --target-tags=http-server
-gcloud compute instances add-tags <VM_NAME> --tags=http-server --zone=<ZONE>
-```
+- **4-tier RBAC** — superadmin · admin · PM · grader
+- **Org-scoped data** — every farm, pond, allocation and record belongs to exactly one organization
+- **Allocations workflow** — Upcoming → Ongoing (auto on first capture) → Completed
+- **Tasks page** with **30-second polling** for graders
+- **Multi-filter records** (farm / pond / agent / date range)
+- **Pond lot gallery** — every capture ever made for a pond
+- **24-hour grader visibility** — graders can review/edit only their last day's work
+- **Mobile-responsive** — burger nav, horizontally-scrolling tables, single-column capture flow on phones
+- **Google Cloud Vision OCR** with graceful manual fallback
+- **CSV export** of an org's full ledger
+- **httpOnly JWT cookies + bcrypt** auth with org-scoped enforcement on every endpoint
 
 ## Stack
-- Backend: FastAPI + Motor (async MongoDB) + bcrypt + PyJWT + google-cloud-vision
-- Frontend: React 19 + React Router 7 + Tailwind + lucide-react
-- Infra: Docker Compose (mongo + backend + nginx-served frontend)
 
-## Local dev
-Backend is supervisor-managed at `:8001`; frontend at `:3000` via craco. See `/app/backend/.env` and `/app/frontend/.env`.
+| Layer | Tech |
+| --- | --- |
+| Frontend | React 19 · React Router 7 · Tailwind · lucide-react · craco |
+| Backend | FastAPI · motor (async MongoDB) · bcrypt · PyJWT · google-cloud-vision |
+| Database | MongoDB 7 |
+| Reverse proxy | nginx (serves built React + proxies `/api` to FastAPI) |
+| Orchestration | Docker Compose |
+
+## Repository layout
+
+```
+.
+├── backend/              FastAPI app, server.py is the single source
+├── frontend/             React app (craco)
+├── Dockerfile.backend    Backend image
+├── Dockerfile.frontend   Frontend (nginx static) image
+├── docker-compose.yml    3 services: mongo + backend + frontend
+├── nginx.conf            Static + /api proxy
+├── deploy.sh             One-shot installer for a fresh GCP VM
+├── .env.example          Copy to .env and fill in
+├── DEPLOY_GCP.md         Step-by-step GCP deployment guide
+└── USAGE_GUIDE.md        Walkthrough for every role
+```
+
+## Quick start (GCP VM, ~15 minutes)
+
+Full guide: [DEPLOY_GCP.md](./DEPLOY_GCP.md)
+
+```bash
+git clone https://github.com/Hrishi1717/kaliyug-shrimpverify.git
+cd kaliyug-shrimpverify
+cp .env.example .env       # edit JWT_SECRET, REACT_APP_BACKEND_URL, FRONTEND_URL
+chmod +x deploy.sh
+./deploy.sh                # installs Docker if missing, builds, runs
+```
+
+Open `http://<VM_IP>` and log in with the seeded superadmin (credentials from your `.env`).
+
+## Using the app
+
+Full walkthrough per role: [USAGE_GUIDE.md](./USAGE_GUIDE.md)
+
+In a nutshell:
+1. **Superadmin** creates an Org and an Admin for it.
+2. **Admin** adds PMs and graders, and registers the farms + ponds.
+3. **PM** creates allocations (= one harvest = one pond × one grader × one lot label).
+4. **Grader** opens the Tasks page on a phone, taps a task, photographs the scale, submits.
+5. PM/Admin filter the **Records** page and **Export CSV** for accounting.
+
+## Local development
+
+The repo runs unchanged inside the Emergent dev environment:
+- Backend at `http://localhost:8001` (supervisor-managed via `uvicorn`)
+- Frontend at `http://localhost:3000` (craco)
+- Env files: `backend/.env`, `frontend/.env`
+
+For VM deploy, all configuration is consolidated into the root `.env` and consumed by `docker-compose.yml`.
+
+## Default seeded accounts
+
+Created automatically on first backend boot inside the demo org *Coastal Aqua Co.* — delete them once you have your own:
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Superadmin | `superadmin@kaliyug.com` | (your `ADMIN_PASSWORD`) |
+| Org Admin | `admin@kaliyug.com` | `admin123` |
+| Project Manager | `pm@kaliyug.com` | `pm123` |
+| Grader | `agent@kaliyug.com` | `agent123` |
+
+## License
+
+Private / internal — no public license attached. Reach out before reusing.

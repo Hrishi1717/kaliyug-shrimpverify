@@ -78,7 +78,9 @@ def create_refresh(uid: str) -> str:
         jwt_secret(), algorithm=JWT_ALGORITHM)
 
 def set_auth_cookies(response: Response, access: str, refresh: str):
-    common = dict(httponly=True, secure=True, samesite="none", path="/")
+    secure = os.environ.get("COOKIE_SECURE", "true").lower() != "false"
+    samesite = os.environ.get("COOKIE_SAMESITE", "none" if secure else "lax")
+    common = dict(httponly=True, secure=secure, samesite=samesite, path="/")
     response.set_cookie("access_token", access, max_age=ACCESS_MIN * 60, **common)
     response.set_cookie("refresh_token", refresh, max_age=REFRESH_DAYS * 86400, **common)
 
@@ -311,7 +313,9 @@ async def refresh(request: Request, response: Response):
         if not user:
             raise HTTPException(401, "User not found")
         access = create_access(user["id"], user["email"], user["role"])
-        response.set_cookie("access_token", access, httponly=True, secure=True, samesite="none",
+        secure = os.environ.get("COOKIE_SECURE", "true").lower() != "false"
+        samesite = os.environ.get("COOKIE_SAMESITE", "none" if secure else "lax")
+        response.set_cookie("access_token", access, httponly=True, secure=secure, samesite=samesite,
                             max_age=ACCESS_MIN * 60, path="/")
         return {"success": True}
     except jwt.InvalidTokenError:

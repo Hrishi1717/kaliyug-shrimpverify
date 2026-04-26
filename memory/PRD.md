@@ -1,48 +1,45 @@
-# Kaliyug — ShrimpVerify System
+# Kaliyug — ShrimpVerify (Multi-tenant)
 
 ## Original Problem Statement
-Build a PWA per the ShrimpVerify Technical Documentation: shrimp-farm operatives photograph weighing scales; OCR extracts the weight, GPS is captured, photo + extracted text are stored as an audit-grade record. Two roles: Field Agent (capture only) and Manager (view/edit/delete/export, manage users). Theme: dark mode with shrimp imagery. App name: Kaliyug.
+Continuation from prior partial build. Plan: mobile responsiveness, superadmin assigns admins to specific orgs, Block B grader UX (/tasks page with Upcoming/Ongoing/Completed allocations + auto-status + 24h record visibility for graders), Block C lot captures (capture flow picks allocation; pond detail with lot gallery), Block D filters (date range + farm/pond/agent multi-filter on records), Block E realtime via 30s polling. Backend additions: /api/allocations/{id}/complete, /api/records accepts allocation_id, /api/ponds/{id}/captures, superadmin scoped /api/users with org_id. Then ship as a deployable bundle for a GCP VM.
 
-## Tech Stack
-- **Frontend**: React 19, React Router v7, Tailwind, lucide-react, custom dark "Oceanic Industrial" theme (Chivo / IBM Plex Sans / JetBrains Mono)
-- **Backend**: FastAPI, motor (async MongoDB), bcrypt, PyJWT, google-cloud-vision SDK
-- **DB**: MongoDB
-- **OCR**: Google Cloud Vision API (`text_detection`) via service-account JSON
-- **Auth**: JWT with httpOnly cookies (access 12h + refresh 7d), bcrypt, role-based (`field_agent`, `manager`)
+## Roles
+- **superadmin** — global; manages orgs and assigns admins
+- **admin** — org-scoped; manages PMs and graders within their org
+- **manager (PM)** — org-scoped; creates allocations for graders
+- **field_agent (grader)** — sees own assigned allocations, captures records, 24h visibility on records
 
 ## Architecture
-- Backend served at `/api/*` (port 8001)
-- Frontend uses `REACT_APP_BACKEND_URL` and `withCredentials: true`
+- Backend: FastAPI + Motor (async MongoDB) + bcrypt + PyJWT + google-cloud-vision; mounted at `/api/*`
+- Frontend: React 19 + React Router 7 + Tailwind + lucide-react; uses `REACT_APP_BACKEND_URL` with `withCredentials`
+- Cookie auth (httpOnly): 12h access + 7d refresh; `COOKIE_SECURE` and `COOKIE_SAMESITE` configurable for HTTP/HTTPS deploys
+- Org-scoped data on `users`, `farms`, `ponds`, `allocations`, `records` collections
 - Photos stored as base64 inside the record document
-- Vision API credentials at `/app/backend/credentials/gcp-service-account.json`
-- Admin + demo agent seeded on startup (idempotent)
+- Indexes on id, email, org_id, agent_id, created_at, allocation_id, farm_id
 
-## What's Implemented (2026-04-25)
-- Auth: register, login, logout, me, refresh (httpOnly cookies)
-- Roles enforced backend + frontend (ProtectedRoute with optional role)
-- Records: create / list (filter+search) / get / patch / delete / export.csv
-- OCR endpoint `/api/ocr/extract` (returns full_text, detected_weight, candidates)
-- Stats endpoint
-- Users management (manager-only)
-- Field Agent flow: photo capture (file/camera), OCR auto-fill, GPS auto-capture, manual override, submit
-- Manager dashboard: hero + stat cards + recent captures table
-- Records page with filters and CSV export
-- Record detail with audit photo, edit, delete, GPS link to OpenStreetMap
-- Login screen with shrimp/ocean imagery, dark Oceanic theme
-- Comprehensive `data-testid` coverage
+## What's Implemented (2026-04-26)
+- Backend: 4 roles, org-scoped CRUD for organizations / farms / ponds / allocations / users; allocation auto-bump on first record; 24h grader visibility; multi-filter on /records (farm_id, pond_id_real, agent_id, from_date, to_date); /ponds/{id}/captures; superadmin scoped /users with org_id; stats endpoint with allocation counts; CSV export; OCR via Vision SDK (lazy + graceful when unavailable); seed superadmin + demo org + admin/pm/grader idempotently
+- Frontend: Login (updated demo creds banner), home redirect by role; AppShell with mobile burger nav; Tasks (30s polling, tabs, start-capture deeplink); Allocations CRUD + complete; Farms (with inline ponds); PondDetail (lot gallery); Orgs (superadmin); Users (org column + filter for superadmin); Records (multi-filter + 24h note); Capture (allocation picker pre-fills from `?allocation=` query param); RecordDetail unchanged but compatible; all tables wrapped in `overflow-x-auto`; data-testid coverage
+- Deployment: Dockerfile.backend, Dockerfile.frontend (multi-stage with build-arg for REACT_APP_BACKEND_URL), nginx.conf (SPA fallback + /api proxy), docker-compose.yml (mongo + backend + frontend), deploy.sh (auto-install Docker), .env.example, DEPLOY_GCP.md (full step-by-step), USAGE_GUIDE.md (per-role walkthrough), README rewritten
+- Repo: pushed to https://github.com/Hrishi1717/kaliyug-shrimpverify (history scrubbed of GCP service-account JSON)
 
 ## Test Status
-- Backend: 19/21 pytest cases passing on first run; export.csv route ordering bug fixed → both blocked tests now pass (verified via curl: 200 for manager, 403 for agent).
-- Frontend: smoke flows (login/dashboard/records/users/capture/logout/role redirect) all green.
-- OCR endpoint: structurally correct; contingent on user enabling billing on GCP project `kaliyug-494413`. App degrades gracefully — agent can still enter weight manually.
+- Manual API smoke tests passed: superadmin login, PM login, PM users list (3 in own org), farm+pond+allocation create chain, grader sees only own upcoming allocations
+- Lint clean (ruff + eslint)
+- Backend testing agent **deferred** at user's request after credit refresh — main agent recommends running it next iteration
 
 ## Backlog / Next
-- P1: Re-test once GCP billing is enabled (real Vision OCR)
-- P1: PWA manifest + service worker for offline capture caching
+- P1: Run backend testing agent across the 17-feature matrix (see test_credentials.md)
+- P1: Add unit tests covering 24h cutoff and allocation auto-bump (existing `test_kaliyug_api.py` is MVP-era)
+- P2: WebSocket replacement for 30s polling once user count grows
 - P2: Brute-force lockout on /auth/login
-- P2: Map preview (Leaflet) inside record detail instead of OSM link
-- P2: Anti-replay check (reject photos with timestamp/EXIF older than X minutes)
-- P2: Charts on Manager dashboard (weight by day/agent)
+- P2: Anti-replay check on photo EXIF
+- P2: Charts on Manager dashboard
+- P2: Map preview (Leaflet) inside RecordDetail
+- P3: PWA manifest + service worker for offline capture caching
 
 ## Test Credentials
 See `/app/memory/test_credentials.md`.
+
+## Deployment
+See `/app/DEPLOY_GCP.md` and `/app/USAGE_GUIDE.md`.
