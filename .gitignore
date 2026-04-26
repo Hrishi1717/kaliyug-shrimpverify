@@ -4,3 +4,12 @@ __pycache__/
 node_modules/
 backend/credentials/gcp-service-account.json
 .DS_Store
+-e 
+# Environment and credential files
+.env
+.env.*
+*.env
+credentials.json
+*.pem
+*.key
+.credentials
