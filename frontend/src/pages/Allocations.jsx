@@ -9,7 +9,7 @@ export default function Allocations() {
   const [ponds, setPonds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
-  const [form, setForm] = useState({ grader_id: "", farm_id: "", pond_id: "", lot_label: "", scheduled_at: "" });
+  const [form, setForm] = useState({ grader_id: "", farm_id: "", pond_id: "", lot_label: "", scheduled_at: "", expected_weight_kg: "" });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -41,9 +41,11 @@ export default function Allocations() {
       const payload = { ...form };
       if (!payload.scheduled_at) delete payload.scheduled_at;
       else payload.scheduled_at = new Date(payload.scheduled_at).toISOString();
+      if (payload.expected_weight_kg === "" || payload.expected_weight_kg == null) delete payload.expected_weight_kg;
+      else payload.expected_weight_kg = parseFloat(payload.expected_weight_kg);
       await api.post("/allocations", payload);
       setShowAdd(false);
-      setForm({ grader_id: "", farm_id: "", pond_id: "", lot_label: "", scheduled_at: "" });
+      setForm({ grader_id: "", farm_id: "", pond_id: "", lot_label: "", scheduled_at: "", expected_weight_kg: "" });
       load();
     } catch (err) { setError(formatApiErrorDetail(err.response?.data?.detail) || err.message); }
     finally { setSaving(false); }
@@ -103,6 +105,10 @@ export default function Allocations() {
             <div className="overline mb-2">Scheduled</div>
             <input type="datetime-local" className="input" value={form.scheduled_at} onChange={(e) => setForm({ ...form, scheduled_at: e.target.value })} data-testid="alloc-sched" />
           </div>
+          <div>
+            <div className="overline mb-2">Approx Weight (kg)</div>
+            <input type="number" step="0.001" className="input font-mono" value={form.expected_weight_kg} onChange={(e) => setForm({ ...form, expected_weight_kg: e.target.value })} placeholder="0.000" data-testid="alloc-expected" />
+          </div>
           {error && <div className="lg:col-span-5 text-sm font-mono px-3 py-2" style={{ color: "var(--error)", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.3)" }}>{error}</div>}
           <div className="lg:col-span-5 flex justify-end">
             <button type="submit" disabled={saving} className="btn btn-primary" data-testid="submit-alloc">
@@ -114,27 +120,29 @@ export default function Allocations() {
 
       <div className="surface overflow-hidden" data-testid="allocations-table">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[800px]">
+          <table className="w-full text-sm min-w-[900px]">
             <thead>
               <tr style={{ background: "var(--surface-2)" }} className="text-left">
                 <th className="px-4 py-3 overline" style={{ fontSize: "0.6rem" }}>Lot</th>
                 <th className="px-4 py-3 overline" style={{ fontSize: "0.6rem" }}>Grader</th>
                 <th className="px-4 py-3 overline" style={{ fontSize: "0.6rem" }}>Farm</th>
                 <th className="px-4 py-3 overline" style={{ fontSize: "0.6rem" }}>Pond</th>
+                <th className="px-4 py-3 overline text-right" style={{ fontSize: "0.6rem" }}>Approx kg</th>
                 <th className="px-4 py-3 overline" style={{ fontSize: "0.6rem" }}>Status</th>
                 <th className="px-4 py-3 overline" style={{ fontSize: "0.6rem" }}>Scheduled</th>
                 <th className="px-4 py-3 overline text-right" style={{ fontSize: "0.6rem" }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={7} className="p-8 text-center"><Loader2 size={18} className="animate-spin inline" /></td></tr>}
-              {!loading && items.length === 0 && <tr><td colSpan={7} className="p-10 text-center text-[color:var(--text-2)]">No allocations yet.</td></tr>}
+              {loading && <tr><td colSpan={8} className="p-8 text-center"><Loader2 size={18} className="animate-spin inline" /></td></tr>}
+              {!loading && items.length === 0 && <tr><td colSpan={8} className="p-10 text-center text-[color:var(--text-2)]">No allocations yet.</td></tr>}
               {!loading && items.map((a) => (
                 <tr key={a.id} className="row-hover border-t" style={{ borderColor: "var(--border)" }} data-testid={`alloc-row-${a.id}`}>
                   <td className="px-4 py-3 font-mono">{a.lot_label || "—"}</td>
                   <td className="px-4 py-3">{a.grader_name}</td>
                   <td className="px-4 py-3">{a.farm_name}</td>
                   <td className="px-4 py-3 font-mono text-xs">{a.pond_name}</td>
+                  <td className="px-4 py-3 text-right font-mono" style={{ color: "var(--primary)" }}>{a.expected_weight_kg != null ? Number(a.expected_weight_kg).toFixed(3) : "—"}</td>
                   <td className="px-4 py-3">
                     <span className="overline" style={{ fontSize: "0.55rem", color: a.status === "completed" ? "var(--success)" : a.status === "ongoing" ? "var(--info)" : "var(--primary)" }}>{a.status}</span>
                   </td>

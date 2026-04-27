@@ -87,6 +87,12 @@ export default function Tasks() {
             <div className="text-xs font-mono" style={{ color: "var(--text-mute)" }}>
               {a.scheduled_at ? `Scheduled: ${new Date(a.scheduled_at).toLocaleString()}` : "No schedule"}
             </div>
+            {a.expected_weight_kg != null && (
+              <div className="px-3 py-2 flex items-center gap-2" style={{ background: "rgba(255,122,69,0.08)", border: "1px solid rgba(255,122,69,0.4)" }} data-testid={`task-expected-${a.id}`}>
+                <span className="overline" style={{ fontSize: "0.55rem" }}>PM Approx</span>
+                <span className="font-mono font-bold" style={{ color: "var(--primary)" }}>{Number(a.expected_weight_kg).toFixed(3)} kg</span>
+              </div>
+            )}
             {a.status !== "completed" && (
               <Link
                 to={`/capture?allocation=${a.id}`}

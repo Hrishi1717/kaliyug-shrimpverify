@@ -177,6 +177,7 @@ class AllocationIn(BaseModel):
     pond_id: str
     lot_label: Optional[str] = ""
     scheduled_at: Optional[str] = None  # ISO
+    expected_weight_kg: Optional[float] = None
 
 class AllocationOut(BaseModel):
     id: str
@@ -194,6 +195,7 @@ class AllocationOut(BaseModel):
     scheduled_at: Optional[str] = None
     started_at: Optional[str] = None
     completed_at: Optional[str] = None
+    expected_weight_kg: Optional[float] = None
     created_at: str
 
 class OCRIn(BaseModel):
@@ -201,6 +203,7 @@ class OCRIn(BaseModel):
 
 class OCROut(BaseModel):
     full_text: str
+    numeric_text: str
     detected_weight: Optional[float]
     candidates: List[str]
 
@@ -251,6 +254,7 @@ class RecordOut(BaseModel):
 
 # ---------------- OCR helpers ----------------
 NUM_RE = re.compile(r"-?\d+(?:[\.,]\d+)?")
+NUMERIC_TOKEN_RE = re.compile(r"\d+(?:[\.,]\d+)?")
 
 def strip_data_url(b64: str) -> str:
     if "," in b64 and b64.lstrip().startswith("data:"):
@@ -258,18 +262,35 @@ def strip_data_url(b64: str) -> str:
     return b64
 
 def extract_weight(full_text: str):
-    candidates = NUM_RE.findall(full_text or "")
+    """Return (best_weight_rounded_to_3_decimals, list_of_numeric_string_tokens).
+    Heuristic: prefer tokens with a decimal point (scales display fractional kg).
+    Within that subset, pick the largest plausible value.
+    Fall back to the largest plausible integer if no decimal token was found.
+    """
+    raw_tokens = NUMERIC_TOKEN_RE.findall(full_text or "")
     parsed = []
-    for c in candidates:
+    cleaned = []
+    has_dot = []
+    for c in raw_tokens:
+        c2 = c.replace(",", ".")
         try:
-            parsed.append(float(c.replace(",", ".")))
+            v = float(c2)
         except ValueError:
             continue
+        parsed.append(v)
+        cleaned.append(c2)
+        has_dot.append("." in c2)
     if not parsed:
-        return None, candidates
-    plausible = [v for v in parsed if 0.01 <= abs(v) <= 5000]
-    pick = max(plausible, key=abs) if plausible else parsed[0]
-    return pick, candidates
+        return None, []
+    plausible = [(v, d) for v, d in zip(parsed, has_dot) if 0.01 <= abs(v) <= 5000]
+    decimal_pool = [v for v, d in plausible if d]
+    if decimal_pool:
+        pick = max(decimal_pool, key=abs)
+    elif plausible:
+        pick = max([v for v, _ in plausible], key=abs)
+    else:
+        pick = parsed[0]
+    return round(pick, 3), cleaned
 
 # ---------------- Auth routes ----------------
 @api.post("/auth/login", response_model=UserOut)
@@ -387,6 +408,69 @@ async def delete_farm(fid: str, user: dict = Depends(require_pm_plus)):
     await db.ponds.delete_many({"farm_id": fid})
     return {"success": True}
 
+@api.get("/farms/{fid}/summary")
+async def farm_summary(fid: str, user: dict = Depends(get_current_user)):
+    farm = await db.farms.find_one({"id": fid}, {"_id": 0})
+    if not farm:
+        raise HTTPException(404, "Farm not found")
+    if user["role"] != "superadmin" and farm["org_id"] != user.get("org_id"):
+        raise HTTPException(403, "Farm not in your org")
+    pond_count = await db.ponds.count_documents({"farm_id": fid})
+    rec_q = {"farm_id": fid}
+    lots_count = await db.records.count_documents(rec_q)
+    weight_total = 0.0
+    async for d in db.records.aggregate([{"$match": rec_q}, {"$group": {"_id": None, "sum": {"$sum": "$weight_kg"}}}]):
+        weight_total = float(d.get("sum", 0))
+    alloc_count = await db.allocations.count_documents({"farm_id": fid})
+    alloc_completed = await db.allocations.count_documents({"farm_id": fid, "status": "completed"})
+    records = []
+    cur = db.records.find(rec_q, {"_id": 0, "photo_base64": 0}).sort("created_at", -1).limit(500)
+    async for r in cur:
+        r["photo_base64"] = ""
+        records.append(_record_to_out(r))
+    return {
+        "farm": {"id": farm["id"], "name": farm["name"]},
+        "pond_count": pond_count,
+        "lots_count": lots_count,
+        "weight_total_kg": round(weight_total, 3),
+        "alloc_count": alloc_count,
+        "alloc_completed": alloc_completed,
+        "records": records,
+    }
+
+@api.get("/farms/{fid}/export.csv")
+async def farm_export_csv(fid: str, user: dict = Depends(get_current_user)):
+    farm = await db.farms.find_one({"id": fid}, {"_id": 0})
+    if not farm:
+        raise HTTPException(404, "Farm not found")
+    if user["role"] != "superadmin" and farm["org_id"] != user.get("org_id"):
+        raise HTTPException(403, "Farm not in your org")
+    if user["role"] == "field_agent":
+        raise HTTPException(403, "Not allowed")
+    cursor = db.records.find({"farm_id": fid}, {"_id": 0, "photo_base64": 0}).sort("created_at", -1)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["id", "created_at", "agent_name", "agent_email", "farm_name", "pond_name",
+                     "lot_label", "species", "weight_kg", "latitude", "longitude", "accuracy",
+                     "raw_ocr_text", "notes"])
+    async for r in cursor:
+        gps = r.get("gps", {})
+        writer.writerow([
+            r.get("id", ""), r.get("created_at", ""), r.get("agent_name", ""), r.get("agent_email", ""),
+            r.get("farm_name", "") or farm.get("name", ""), r.get("pond_name", "") or r.get("pond_id", ""),
+            r.get("lot_label", ""), r.get("species", ""), r.get("weight_kg", ""),
+            gps.get("latitude", ""), gps.get("longitude", ""), gps.get("accuracy", ""),
+            (r.get("raw_ocr_text", "") or "").replace("\n", " "),
+            (r.get("notes", "") or "").replace("\n", " "),
+        ])
+    output.seek(0)
+    safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", farm["name"]) or "farm"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=kaliyug_{safe}.csv"},
+    )
+
 # ---------------- Ponds ----------------
 @api.get("/ponds", response_model=List[PondOut])
 async def list_ponds(user: dict = Depends(get_current_user), farm_id: Optional[str] = None):
@@ -451,7 +535,9 @@ async def _fill_allocation(a: dict) -> AllocationOut:
         pond_id=a["pond_id"], pond_name=pond.get("name", "—"),
         lot_label=a.get("lot_label", ""), status=a.get("status", "upcoming"),
         scheduled_at=a.get("scheduled_at"), started_at=a.get("started_at"),
-        completed_at=a.get("completed_at"), created_at=a["created_at"],
+        completed_at=a.get("completed_at"),
+        expected_weight_kg=a.get("expected_weight_kg"),
+        created_at=a["created_at"],
     )
 
 @api.get("/allocations", response_model=List[AllocationOut])
@@ -490,6 +576,7 @@ async def create_allocation(payload: AllocationIn, user: dict = Depends(require_
         "grader_id": payload.grader_id, "farm_id": payload.farm_id, "pond_id": payload.pond_id,
         "lot_label": payload.lot_label or "", "status": "upcoming",
         "scheduled_at": payload.scheduled_at, "started_at": None, "completed_at": None,
+        "expected_weight_kg": payload.expected_weight_kg,
         "created_at": now,
     }
     await db.allocations.insert_one(doc)
@@ -544,7 +631,8 @@ async def ocr_extract(payload: OCRIn, _user: dict = Depends(get_current_user)):
         logger.exception("Vision API failed")
         raise HTTPException(502, f"OCR failed: {e}")
     weight, candidates = extract_weight(full_text)
-    return OCROut(full_text=full_text, detected_weight=weight, candidates=candidates)
+    numeric_text = "\n".join(candidates) if candidates else ""
+    return OCROut(full_text=full_text, numeric_text=numeric_text, detected_weight=weight, candidates=candidates)
 
 # ---------------- Records ----------------
 def _record_to_out(r: dict) -> RecordOut:

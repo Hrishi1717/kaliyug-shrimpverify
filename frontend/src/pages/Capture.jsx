@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, MapPin, Loader2, ScanLine, Save, RotateCcw, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Camera, MapPin, Loader2, ScanLine, Save, RotateCcw, AlertTriangle, CheckCircle2, Eye, X, Target } from "lucide-react";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
 
 const SHRIMP = "https://images.pexels.com/photos/17091518/pexels-photo-17091518.jpeg";
 
@@ -14,14 +15,24 @@ function fileToBase64(file) {
   });
 }
 
+const fmt3 = (v) => {
+  if (v === "" || v === null || v === undefined) return "";
+  const n = parseFloat(v);
+  if (Number.isNaN(n)) return "";
+  return n.toFixed(3);
+};
+
 export default function Capture() {
   const nav = useNavigate();
+  const { user } = useAuth();
+  const isGrader = user?.role === "field_agent";
   const [params] = useSearchParams();
   const fileRef = useRef(null);
   const [photo, setPhoto] = useState("");
   const [ocrLoading, setOcrLoading] = useState(false);
-  const [ocrText, setOcrText] = useState("");
-  const [weight, setWeight] = useState("");
+  const [numericText, setNumericText] = useState("");
+  const [ocrWeight, setOcrWeight] = useState("");      // read-only: what OCR read
+  const [manualWeight, setManualWeight] = useState(""); // editable: what grader confirms
   const [pond, setPond] = useState("");
   const [species, setSpecies] = useState("Vannamei");
   const [notes, setNotes] = useState("");
@@ -31,6 +42,8 @@ export default function Capture() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
+  const [completeAfter, setCompleteAfter] = useState(false);
 
   const [allocations, setAllocations] = useState([]);
   const [allocId, setAllocId] = useState(params.get("allocation") || "");
@@ -62,41 +75,57 @@ export default function Capture() {
   };
 
   const runOcr = async (b64) => {
-    setOcrLoading(true); setOcrText(""); setWeight(""); setError("");
+    setOcrLoading(true); setNumericText(""); setOcrWeight(""); setManualWeight(""); setError("");
     try {
       const { data } = await api.post("/ocr/extract", { image_base64: b64 });
-      setOcrText(data.full_text || "");
-      if (data.detected_weight !== null && data.detected_weight !== undefined) setWeight(String(data.detected_weight));
+      setNumericText(data.numeric_text || (data.candidates || []).join("\n"));
+      if (data.detected_weight !== null && data.detected_weight !== undefined) {
+        const v = fmt3(data.detected_weight);
+        setOcrWeight(v);
+        setManualWeight(v);
+      }
     } catch (err) {
       setError("OCR unavailable — enter weight manually. " + (formatApiErrorDetail(err.response?.data?.detail) || ""));
     } finally { setOcrLoading(false); }
   };
 
   const reset = () => {
-    setPhoto(""); setOcrText(""); setWeight(""); setPond(""); setNotes(""); setError(""); setSuccess("");
+    setPhoto(""); setNumericText(""); setOcrWeight(""); setManualWeight(""); setPond(""); setNotes(""); setError(""); setSuccess(""); setCompleteAfter(false);
     if (fileRef.current) fileRef.current.value = "";
   };
 
+  const validateBeforePreview = () => {
+    setError("");
+    if (!photo) return setError("Capture a photo first") || false;
+    if (!manualWeight || isNaN(parseFloat(manualWeight))) return setError("Enter / confirm a valid weight") || false;
+    if (!gps) return setError("GPS coordinates not captured") || false;
+    setShowPreview(true);
+    return true;
+  };
+
   const submit = async () => {
-    setError(""); setSuccess("");
-    if (!photo) return setError("Capture a photo first");
-    if (!weight || isNaN(parseFloat(weight))) return setError("Enter a valid weight");
-    if (!gps) return setError("GPS coordinates not captured");
-    setSaving(true);
+    setError(""); setSuccess(""); setSaving(true);
     try {
       const payload = {
-        weight_kg: parseFloat(weight), raw_ocr_text: ocrText, photo_base64: photo,
-        gps, species, pond_id: pond, notes,
+        weight_kg: parseFloat(parseFloat(manualWeight).toFixed(3)),
+        raw_ocr_text: numericText, photo_base64: photo,
+        gps, species, pond_id: isGrader && allocId ? "" : pond, notes,
       };
       if (allocId) payload.allocation_id = allocId;
       await api.post("/records", payload);
+      if (completeAfter && allocId) {
+        try { await api.post(`/allocations/${allocId}/complete`); } catch {}
+      }
       setSuccess("Record submitted and locked.");
-      setTimeout(() => nav("/records"), 800);
+      setShowPreview(false);
+      setTimeout(() => nav(isGrader ? "/tasks" : "/records"), 700);
     } catch (err) { setError(formatApiErrorDetail(err.response?.data?.detail) || err.message); }
     finally { setSaving(false); }
   };
 
   const selectedAlloc = allocations.find((a) => a.id === allocId);
+  const allocLocked = isGrader && !!selectedAlloc;
+  const expected = selectedAlloc?.expected_weight_kg;
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
@@ -117,12 +146,26 @@ export default function Capture() {
             {allocations.map((a) => (
               <option key={a.id} value={a.id}>
                 [{a.status}] {a.lot_label || "LOT"} · {a.farm_name} / {a.pond_name}
+                {a.expected_weight_kg ? ` · ~${a.expected_weight_kg}kg` : ""}
               </option>
             ))}
           </select>
           {selectedAlloc && (
-            <div className="text-xs font-mono mt-2" style={{ color: "var(--text-mute)" }}>
-              Status: <span style={{ color: "var(--info)" }}>{selectedAlloc.status}</span> · Farm: {selectedAlloc.farm_name} · Pond: {selectedAlloc.pond_name}
+            <div className="mt-3 grid sm:grid-cols-2 gap-2 text-xs font-mono" data-testid="alloc-info">
+              <div style={{ color: "var(--text-2)" }}>
+                <span className="overline" style={{ fontSize: "0.55rem" }}>Status</span>{" "}
+                <span style={{ color: "var(--info)" }}>{selectedAlloc.status}</span>
+              </div>
+              <div style={{ color: "var(--text-2)" }}>
+                <span className="overline" style={{ fontSize: "0.55rem" }}>Pond</span> {selectedAlloc.farm_name} / {selectedAlloc.pond_name}
+              </div>
+              {expected != null && (
+                <div className="sm:col-span-2 px-3 py-2 flex items-center gap-2" style={{ background: "rgba(255,122,69,0.08)", border: "1px solid rgba(255,122,69,0.4)" }} data-testid="expected-weight">
+                  <Target size={14} style={{ color: "var(--primary)" }} />
+                  <span className="overline" style={{ fontSize: "0.55rem" }}>PM Approx Weight</span>
+                  <span className="font-mono font-bold" style={{ color: "var(--primary)" }}>{Number(expected).toFixed(3)} kg</span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -159,29 +202,60 @@ export default function Capture() {
           </div>
 
           <div className="mt-5 pt-5 border-t" style={{ borderColor: "var(--border)" }}>
-            <div className="overline mb-2">OCR Output</div>
-            <pre className="font-mono text-xs whitespace-pre-wrap break-words p-3" style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text-2)", minHeight: "60px" }} data-testid="ocr-text">{ocrText || "—"}</pre>
+            <div className="overline mb-2">Numbers detected</div>
+            <pre className="font-mono text-xs whitespace-pre-wrap break-words p-3" style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text-2)", minHeight: "60px" }} data-testid="ocr-text">
+              {numericText || "—"}
+            </pre>
           </div>
         </div>
 
         <div className="surface p-4 sm:p-6 flex flex-col gap-5">
           <div>
-            <div className="overline mb-3">02 · Weight (kg)</div>
-            <input type="number" step="0.01" value={weight} onChange={(e) => setWeight(e.target.value)} className="input font-mono text-2xl" placeholder="0.00" data-testid="weight-input" />
-            <p className="text-xs mt-2" style={{ color: "var(--text-mute)" }}>Auto-filled from OCR. Correct if mis-read.</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <div className="overline mb-2">Species</div>
-              <select className="input" value={species} onChange={(e) => setSpecies(e.target.value)} data-testid="species-input">
-                <option>Vannamei</option><option>Monodon</option><option>Indicus</option><option>Other</option>
-              </select>
+            <div className="overline mb-3">02 · Weight (kg, 3 decimals)</div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="overline mb-2" style={{ fontSize: "0.55rem", color: "var(--text-mute)" }}>OCR Value</div>
+                <input
+                  type="text"
+                  readOnly
+                  value={ocrWeight ? fmt3(ocrWeight) : ""}
+                  placeholder="—"
+                  className="input font-mono text-xl"
+                  style={{ background: "var(--bg)", color: "var(--text-2)", cursor: "not-allowed" }}
+                  data-testid="ocr-weight-input"
+                />
+              </div>
+              <div>
+                <div className="overline mb-2" style={{ fontSize: "0.55rem" }}>Manual Value</div>
+                <input
+                  type="number"
+                  step="0.001"
+                  inputMode="decimal"
+                  value={manualWeight}
+                  onChange={(e) => setManualWeight(e.target.value)}
+                  className="input font-mono text-xl"
+                  placeholder="0.000"
+                  data-testid="manual-weight-input"
+                />
+              </div>
             </div>
+            <p className="text-xs mt-2" style={{ color: "var(--text-mute)" }}>OCR is locked. Verify against the scale and adjust the manual value if needed.</p>
+          </div>
+
+          <div>
+            <div className="overline mb-2">Species (Type of prawn)</div>
+            <select className="input" value={species} onChange={(e) => setSpecies(e.target.value)} data-testid="species-input">
+              <option>Vannamei</option><option>Monodon</option><option>Indicus</option><option>Other</option>
+            </select>
+          </div>
+
+          {!allocLocked && (
             <div>
-              <div className="overline mb-2">Pond Tag (legacy)</div>
+              <div className="overline mb-2">Pond Tag (legacy — only if no allocation)</div>
               <input className="input font-mono" value={pond} onChange={(e) => setPond(e.target.value)} placeholder="P-12" data-testid="pond-input" />
             </div>
-          </div>
+          )}
+
           <div>
             <div className="flex items-center justify-between mb-2">
               <div className="overline">03 · GPS</div>
@@ -193,18 +267,78 @@ export default function Capture() {
                 (<><AlertTriangle size={14} style={{ color: "var(--warn)" }} /> {gpsError || "GPS unavailable"}</>)}
             </div>
           </div>
+
           <div>
             <div className="overline mb-2">Notes</div>
-            <textarea className="input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes…" data-testid="notes-input" />
+            <textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes…" data-testid="notes-input" />
           </div>
+
+          {allocId && (
+            <label className="flex items-center gap-2 text-sm" style={{ color: "var(--text-2)" }}>
+              <input type="checkbox" checked={completeAfter} onChange={(e) => setCompleteAfter(e.target.checked)} data-testid="complete-after-checkbox" />
+              <span>Mark allocation as <b>completed</b> after submission</span>
+            </label>
+          )}
+
           {error && <div className="text-sm font-mono px-3 py-2" style={{ color: "var(--error)", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.3)" }} data-testid="capture-error">{error}</div>}
           {success && <div className="text-sm font-mono px-3 py-2" style={{ color: "var(--success)", background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.3)" }} data-testid="capture-success">{success}</div>}
-          <button onClick={submit} disabled={saving} className="btn btn-primary justify-center mt-auto" data-testid="capture-submit">
-            {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-            {saving ? "Locking record…" : "Lock & Submit Record"}
+
+          <button onClick={validateBeforePreview} className="btn btn-primary justify-center mt-auto" data-testid="capture-preview">
+            <Eye size={16} /> Preview &amp; Confirm
           </button>
         </div>
       </div>
+
+      {showPreview && (
+        <div className="fixed inset-0 z-50 grid place-items-center p-4 sm:p-6" style={{ background: "rgba(2,11,20,0.85)", backdropFilter: "blur(8px)" }} data-testid="preview-modal">
+          <div className="surface w-full max-w-2xl max-h-[90vh] overflow-auto">
+            <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: "var(--border)" }}>
+              <div>
+                <div className="overline">Step · Confirm Submission</div>
+                <h3 className="font-display font-black text-xl mt-1">Review &amp; Lock</h3>
+              </div>
+              <button onClick={() => setShowPreview(false)} className="btn btn-ghost px-2 py-1" data-testid="preview-close"><X size={18} /></button>
+            </div>
+            <div className="p-4 grid sm:grid-cols-2 gap-4">
+              <div>
+                <div className="overline mb-2">Photo</div>
+                <div className="aspect-[4/3] overflow-hidden" style={{ background: "var(--bg)", border: "1px solid var(--border)" }}>
+                  <img src={photo} alt="preview" className="w-full h-full object-cover" />
+                </div>
+              </div>
+              <div className="space-y-2 text-sm">
+                {selectedAlloc && (
+                  <Row k="Allocation" v={`${selectedAlloc.lot_label || "—"} · ${selectedAlloc.farm_name} / ${selectedAlloc.pond_name}`} />
+                )}
+                {expected != null && <Row k="PM Approx" v={`${Number(expected).toFixed(3)} kg`} accent />}
+                <Row k="OCR Weight" v={ocrWeight ? `${fmt3(ocrWeight)} kg` : "—"} />
+                <Row k="Manual Weight" v={`${fmt3(manualWeight)} kg`} accent />
+                <Row k="Species" v={species} />
+                {!allocLocked && <Row k="Pond Tag" v={pond || "—"} />}
+                <Row k="GPS" v={gps ? `${gps.latitude.toFixed(5)}, ${gps.longitude.toFixed(5)} (±${Math.round(gps.accuracy)} m)` : "—"} />
+                <Row k="Notes" v={notes || "—"} />
+                {allocId && completeAfter && <Row k="Will mark allocation" v="COMPLETED" accent />}
+              </div>
+            </div>
+            <div className="p-4 border-t flex flex-col sm:flex-row gap-2 justify-end" style={{ borderColor: "var(--border)" }}>
+              <button onClick={() => setShowPreview(false)} className="btn btn-secondary" data-testid="preview-back">← Back / Edit</button>
+              <button onClick={submit} disabled={saving} className="btn btn-primary" data-testid="confirm-submit">
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                {saving ? "Locking record…" : (completeAfter && allocId ? "Confirm, Submit & Complete" : "Confirm & Submit")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Row({ k, v, accent }) {
+  return (
+    <div className="grid grid-cols-[110px_1fr] gap-2 py-1 border-b last:border-0" style={{ borderColor: "var(--border)" }}>
+      <div className="overline pt-1" style={{ fontSize: "0.55rem" }}>{k}</div>
+      <div className={accent ? "font-mono font-bold" : "font-mono"} style={{ color: accent ? "var(--primary)" : "var(--text)" }}>{v}</div>
     </div>
   );
 }
