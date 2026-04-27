@@ -78,16 +78,24 @@ The repo runs unchanged inside the Emergent dev environment:
 
 For VM deploy, all configuration is consolidated into the root `.env` and consumed by `docker-compose.yml`.
 
-## Default seeded accounts
+## Default seeded account
 
-Created automatically on first backend boot inside the demo org *Coastal Aqua Co.* — delete them once you have your own:
+On first backend boot the system seeds **only one** account from your `.env`:
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Superadmin | `superadmin@kaliyug.com` | (your `ADMIN_PASSWORD`) |
-| Org Admin | `admin@kaliyug.com` | `admin123` |
-| Project Manager | `pm@kaliyug.com` | `pm123` |
-| Grader | `agent@kaliyug.com` | `agent123` |
+| Superadmin | value of `ADMIN_EMAIL` | value of `ADMIN_PASSWORD` |
+
+Log in with that account. From there:
+1. Create your real **Org** (Orgs page).
+2. Create an **Admin** user inside that org (Users page).
+3. The admin then provisions PMs, graders, farms and ponds.
+
+If MongoDB is empty and the superadmin row is missing for any reason, run the manual seeder:
+
+```bash
+sudo docker compose exec backend python -m backend.seed_superadmin
+```
 
 ## License
 

@@ -21,7 +21,8 @@ services:
       DB_NAME: ${DB_NAME:-kaliyug}
       JWT_SECRET: ${JWT_SECRET}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-superadmin@kaliyug.com}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-superadmin123}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMe123!}
+      ADMIN_PASSWORD_RESET: ${ADMIN_PASSWORD_RESET:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}

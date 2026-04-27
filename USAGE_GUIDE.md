@@ -19,7 +19,7 @@ The hierarchy: **Superadmin → Org → Admin → PM → Grader**. Every farm, p
 
 ## 2. First-time setup (Superadmin)
 
-After deploy you'll be auto-seeded with one superadmin (credentials from your `.env`) plus a demo org (`Coastal Aqua Co.`) with `admin@`, `pm@`, `agent@` accounts so you can poke around immediately. For a real deploy, do this:
+After deploy you'll be auto-seeded with one superadmin (credentials from your `.env`). For your first real org:
 
 1. **Log in** at `http://<VM_IP>` as superadmin.
 2. Go to **Orgs** → click **Add Org** → enter the customer/farm group's name (e.g. *Sunrise Aqua Pvt. Ltd.*).
@@ -30,7 +30,7 @@ After deploy you'll be auto-seeded with one superadmin (credentials from your `.
    - Save.
 4. Hand off the admin's credentials. The admin will manage everything inside that org from now on.
 
-> **Important:** Superadmin should **not** be used for day-to-day work. Delete the demo org and demo users once you have your own.
+> **Important:** Superadmin should **not** be used for day-to-day work. Use it only to provision orgs and admins.
 
 ---
 

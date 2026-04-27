@@ -33,10 +33,8 @@ sudo docker compose --env-file .env up -d --build
 echo
 echo "---"
 echo "Deployed. Open http://<VM_IP> in browser."
-echo "First-boot seeded users:"
-echo "  superadmin@kaliyug.com / \$ADMIN_PASSWORD"
-echo "  admin@kaliyug.com / admin123"
-echo "  pm@kaliyug.com / pm123"
-echo "  agent@kaliyug.com / agent123"
+echo "Seeded superadmin: \$ADMIN_EMAIL (password from .env)"
+echo "If login fails on a fresh DB, run:"
+echo "  sudo docker compose exec backend python -m backend.seed_superadmin"
 echo "---"
 sudo docker compose ps

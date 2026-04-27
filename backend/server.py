@@ -974,9 +974,13 @@ async def on_startup():
     await db.ponds.create_index("id", unique=True)
     await db.ponds.create_index("farm_id")
 
-    # Seed superadmin
-    sa_email = os.environ.get("ADMIN_EMAIL", "superadmin@kaliyug.com").lower()
-    sa_pw = os.environ.get("ADMIN_PASSWORD", "superadmin123")
+    # Sanity check on critical env
+    if not os.environ.get("JWT_SECRET"):
+        logger.error("JWT_SECRET is not set. Auth will fail on first login.")
+
+    # Seed ONLY the superadmin from env (idempotent). No demo org / demo users.
+    sa_email = (os.environ.get("ADMIN_EMAIL") or "superadmin@kaliyug.com").lower()
+    sa_pw = os.environ.get("ADMIN_PASSWORD") or "ChangeMe123!"
     sa = await db.users.find_one({"email": sa_email})
     if not sa:
         await db.users.insert_one({
@@ -986,32 +990,13 @@ async def on_startup():
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
         logger.info(f"Seeded superadmin: {sa_email}")
-    elif not verify_password(sa_pw, sa["password_hash"]):
+    elif sa.get("role") != "superadmin":
+        await db.users.update_one({"email": sa_email}, {"$set": {"role": "superadmin"}})
+        logger.info(f"Promoted existing user to superadmin: {sa_email}")
+    if os.environ.get("ADMIN_PASSWORD_RESET", "").lower() in ("1", "true", "yes"):
         await db.users.update_one({"email": sa_email},
-                                  {"$set": {"password_hash": hash_password(sa_pw), "role": "superadmin"}})
-        logger.info(f"Updated superadmin password: {sa_email}")
-
-    # Seed demo org + admin + PM + grader (idempotent)
-    demo = await db.organizations.find_one({"name": "Coastal Aqua Co."})
-    if not demo:
-        oid = str(uuid.uuid4())
-        await db.organizations.insert_one({"id": oid, "name": "Coastal Aqua Co.",
-                                           "created_at": datetime.now(timezone.utc).isoformat()})
-        demo = {"id": oid}
-    org_id = demo["id"]
-
-    async def seed_user(email, name, role, pw):
-        if not await db.users.find_one({"email": email}):
-            await db.users.insert_one({
-                "id": str(uuid.uuid4()), "email": email, "name": name, "role": role,
-                "org_id": org_id, "password_hash": hash_password(pw),
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            })
-            logger.info(f"Seeded {role}: {email}")
-
-    await seed_user("admin@kaliyug.com", "Org Admin", "admin", "admin123")
-    await seed_user("pm@kaliyug.com", "Project Manager", "manager", "pm123")
-    await seed_user("agent@kaliyug.com", "Demo Grader", "field_agent", "agent123")
+                                  {"$set": {"password_hash": hash_password(sa_pw)}})
+        logger.info(f"Reset superadmin password: {sa_email}")
 
 @app.on_event("shutdown")
 async def on_shutdown():

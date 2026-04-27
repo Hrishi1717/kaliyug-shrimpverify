@@ -1,9 +1,17 @@
 FROM python:3.11-slim
+
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libffi-dev && rm -rf /var/lib/apt/lists/*
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libffi-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY backend/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt && pip install --no-cache-dir google-cloud-vision==3.13.0
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
 COPY backend /app/backend
+
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8001
+
 CMD ["uvicorn", "backend.server:app", "--host", "0.0.0.0", "--port", "8001"]

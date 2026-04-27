@@ -159,6 +159,12 @@ In a browser, open `http://<YOUR_VM_PUBLIC_IP>`. You should see the Kaliyug logi
 
 Log in with the seeded **superadmin** account (Email = `ADMIN_EMAIL`, Password = `ADMIN_PASSWORD` from your `.env`).
 
+> **No data visible / login fails on a fresh DB?** That happens if backend failed on first boot before seeding. Run the manual seeder:
+> ```bash
+> sudo docker compose exec backend python -m backend.seed_superadmin
+> ```
+> It is idempotent and safe to re-run.
+
 Quick health checks from the VM shell:
 
 ```bash
@@ -253,12 +259,12 @@ sudo docker compose down -v
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
-| --- | --- | --- |
+| Page shows but `/api/...` returns 404 with a doubled `/api/api/...` in the URL | `REACT_APP_BACKEND_URL` was set to `http://VM_IP/api` instead of `http://VM_IP` | Edit `.env`: drop the trailing `/api`, then `sudo docker compose up -d --build frontend`. (The frontend tolerates both now, but on older builds you must rebuild.) |
+| Login returns "Invalid email or password" on a fresh deploy | Mongo volume is empty and the superadmin was never seeded (often because backend crashed on first boot) | Verify `JWT_SECRET` is set in `.env`, then run `sudo docker compose exec backend python -m backend.seed_superadmin`. |
+| Page shows but `/api/...` returns 502 | Backend crash on boot | `sudo docker compose logs backend` — most common: missing `JWT_SECRET` |
 | Login submit spins, then "Network Error" | `REACT_APP_BACKEND_URL` mismatch with the URL in your browser bar | Edit `.env`, rebuild `docker compose up -d --build frontend` |
 | Login succeeds but auth dies on next request | `COOKIE_SECURE=true` on plain HTTP | Set `COOKIE_SECURE=false`, restart backend |
 | OCR returns 503 | Vision JSON missing or billing not enabled on the GCP project | Verify file at `backend/credentials/gcp-service-account.json`, enable billing |
-| Page shows but `/api/...` returns 502 | Backend crash on boot | `sudo docker compose logs backend` — common cause: missing `JWT_SECRET` in `.env` |
 | Photo upload returns 413 | nginx body-size cap | Already raised to 25 MB in `nginx.conf`. Increase if needed. |
 | GPS not captured on mobile | Browser blocks geolocation on HTTP | Move to HTTPS (Section 9) |
 

@@ -1,17 +1,13 @@
-# Test Credentials (seeded on backend startup)
+# Test Credentials
 
-## Superadmin (global)
-- Email: superadmin@kaliyug.com
-- Password: superadmin123
+This file is intentionally minimal — production deploys seed only one account from the `.env` file:
 
-## Org Admin (Coastal Aqua Co.)
-- Email: admin@kaliyug.com
-- Password: admin123
+- **Superadmin** — email = `ADMIN_EMAIL`, password = `ADMIN_PASSWORD` (set in `/app/backend/.env` for local dev, or the root `.env` for VM deploy).
 
-## Project Manager (Coastal Aqua Co.)
-- Email: pm@kaliyug.com
-- Password: pm123
+All other users (admins, PMs, graders) must be created through the UI by the superadmin.
 
-## Grader / Field Agent (Coastal Aqua Co.)
-- Email: agent@kaliyug.com
-- Password: agent123
+If you wipe Mongo and need to re-seed the superadmin, run:
+
+```bash
+sudo docker compose exec backend python -m backend.seed_superadmin
+```

@@ -10,8 +10,8 @@ export default function Login() {
   const { login } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
-  const [email, setEmail] = useState("superadmin@kaliyug.com");
-  const [password, setPassword] = useState("superadmin123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -121,10 +121,7 @@ export default function Login() {
 
           <div className="mt-6 pt-6 border-t" style={{ borderColor: "var(--border)" }}>
             <div className="text-xs font-mono" style={{ color: "var(--text-mute)" }}>
-              <div>Superadmin · superadmin@kaliyug.com / superadmin123</div>
-              <div>Org Admin · admin@kaliyug.com / admin123</div>
-              <div>PM · pm@kaliyug.com / pm123</div>
-              <div>Grader · agent@kaliyug.com / agent123</div>
+              Authorized personnel only.
             </div>
           </div>
         </form>

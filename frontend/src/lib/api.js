@@ -1,6 +1,13 @@
 import axios from "axios";
 
-export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+// Tolerate misconfigured REACT_APP_BACKEND_URL:
+//   "http://host"      → http://host/api
+//   "http://host/"     → http://host/api
+//   "http://host/api"  → http://host/api  (strip duplicate /api)
+//   "http://host/api/" → http://host/api
+const raw = process.env.REACT_APP_BACKEND_URL || "";
+const stripped = raw.replace(/\/+$/, "").replace(/\/api$/, "");
+export const API = `${stripped}/api`;
 
 export const api = axios.create({
   baseURL: API,
